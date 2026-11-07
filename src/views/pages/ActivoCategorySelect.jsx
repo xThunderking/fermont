@@ -4,6 +4,7 @@ import { CATEGORIAS_ACTIVOS, TIPOS_PIEL } from '../../constants/activos.js'
 
 const ICONS = [
   'M12 3c-2 4-6 7-6 11a6 6 0 0 0 12 0c0-4-4-7-6-11Z M9 14a3 3 0 0 0 3 3',
+  'M9 3h6v3H9z M8 6h8v15H8z M10 12h4 M10 16h4',
   'm12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z',
   'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
   'm12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6Z m-4 9 3 3 5-6',
@@ -12,8 +13,10 @@ const ICONS = [
   'm12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6Z M12 8v8m-4-4h8',
   'M5 11a7 7 0 0 1 14 0v9H5Z M8 11V8a4 4 0 0 1 8 0v3',
   'M12 3a9 9 0 1 0 9 9 9 9 0 0 0-9-9 M12 7v5l-3 3',
-  'M4 20C3 8 12 4 21 4c0 11-6 17-14 14 M4 20l11-11',
+  'M4 18c3-1 4-4 8-6s5-4 8-6M4 7c3 1 4 4 8 6s5 4 8 6',
   'M20 8a8 8 0 0 0-14-3L3 8m0-5v5h5 M4 16a8 8 0 0 0 14 3l3-3m0 5v-5h-5',
+  'M4 20C3 8 12 4 21 4c0 11-6 17-14 14 M4 20l11-11',
+  'M4.9 4.9a4 4 0 0 1 5.7 0l8.5 8.5a4 4 0 0 1-5.7 5.7l-8.5-8.5a4 4 0 0 1 0-5.7Z M8 8l8 8m-4-5h.01m2 2h.01',
   'm4 17 8-13 8 13Z M4 21h16M9 14h6',
   'M4 7h16M4 12h16M4 17h16M8 4v6m8-1v6m-8-1v6',
   'm12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6Z M9 9l6 6m0-6-6 6',
@@ -91,5 +94,5 @@ export default function ActivoCategorySelect(props) {
 }
 
 export function ActivoSkinSelect(props) {
-  return <ActivoMultiSelect {...props} title="Tipos de piel" trigger="Seleccionar tipos de piel" removeLabel="Quitar tipo de piel" options={TIPOS_PIEL} icons={[ICONS[0], ICONS[9], ICONS[5], ICONS[6], ICONS[4]]} />
+  return <ActivoMultiSelect {...props} title="Tipos de piel" trigger="Seleccionar tipos de piel" removeLabel="Quitar tipo de piel" options={TIPOS_PIEL} icons={[ICONS[0], ICONS[9], ICONS[5], ICONS[6], ICONS[4], ICONS[3]]} />
 }

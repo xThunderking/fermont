@@ -131,12 +131,12 @@ service cloud.firestore {
           // Compatibilidad con fichas y sesiones anteriores que usan texto.
           (data.categoria is string && data.categoria.size() > 0 && data.categoria.size() <= 100
             && data.categoria.matches('.*[^\\s].*'))
-          || (data.categoria is list && data.categoria.size() > 0 && data.categoria.size() <= 18
+          || (data.categoria is list && data.categoria.size() > 0 && data.categoria.size() <= 21
             && data.categoria.toSet().size() == data.categoria.size()
             && data.categoria.hasOnly([
-              'Hidratantes y humectantes', 'Exfoliantes', 'Despigmentantes',
+              'Hidratantes y humectantes', 'Acondicionador cutaneo', 'Exfoliantes', 'Despigmentantes',
               'Antioxidantes', 'Antiinflamatorios y calmantes', 'Seborreguladores',
-              'Reparadores de la barrera cutánea', 'Oclusivos', 'Antiedad y reafirmantes',
+              'Reparadores de la barrera cutánea', 'Oclusivos', 'Antiedad', 'Reafirmantes', 'Reparador',
               'Emolientes', 'Regeneradores y cicatrizantes', 'Queratolíticos',
               'Queratoplásticos', 'Antimicrobianos', 'Descongestivos',
               'Fotoprotectores', 'Tensores', 'Iluminadores'
@@ -157,7 +157,7 @@ service cloud.firestore {
         )
         && data.tiposPiel is list && data.tiposPiel.size() > 0 && data.tiposPiel.size() <= 6
         // Los nombres anteriores siguen admitidos para no romper sesiones abiertas.
-        && data.tiposPiel.hasOnly(['Eudérmica', 'Alípica', 'Grasa', 'Grasa deshidratada', 'Sensible', 'Normal', 'Seca', 'Mixta', 'Madura'])
+        && data.tiposPiel.hasOnly(['Eudérmica', 'Alípica', 'Grasa', 'Grasa deshidratada', 'Sensible', 'Todo tipo de piel', 'Normal', 'Seca', 'Mixta', 'Madura'])
         && data.createdBy is string
         && data.createdAt is timestamp && data.updatedAt is timestamp;
     }

@@ -1,18 +1,21 @@
 export const CATEGORIAS_ACTIVOS = [
-  'Hidratantes y humectantes', 'Exfoliantes', 'Despigmentantes',
+  'Hidratantes y humectantes', 'Acondicionador cutaneo', 'Exfoliantes', 'Despigmentantes',
   'Antioxidantes', 'Antiinflamatorios y calmantes', 'Seborreguladores',
-  'Reparadores de la barrera cutánea', 'Oclusivos', 'Antiedad y reafirmantes',
+  'Reparadores de la barrera cutánea', 'Oclusivos', 'Antiedad', 'Reafirmantes', 'Reparador',
   'Emolientes', 'Regeneradores y cicatrizantes', 'Queratolíticos',
   'Queratoplásticos', 'Antimicrobianos', 'Descongestivos',
   'Fotoprotectores', 'Tensores', 'Iluminadores',
 ]
-export const TIPOS_PIEL = ['Eudérmica', 'Alípica', 'Grasa', 'Grasa deshidratada', 'Sensible']
+export const TIPOS_PIEL = ['Eudérmica', 'Alípica', 'Grasa', 'Grasa deshidratada', 'Sensible', 'Todo tipo de piel']
 
 // Las fichas anteriores tienen una sola categoría guardada como texto.
 export const normalizeCategorias = (value) => [...new Set((Array.isArray(value)
   ? value : typeof value === 'string' ? [value] : [])
   .filter((item) => typeof item === 'string')
-  .map((item) => item.trim()).filter(Boolean))]
+  .flatMap((item) => item.trim() === 'Antiedad y reafirmantes'
+    ? ['Antiedad', 'Reafirmantes']
+    : [item.trim()])
+  .filter(Boolean))]
 export const MAX_CONTRAINDICACIONES = 20
 export const MAX_FOTO_BYTES = 10 * 1024 * 1024
 export const FOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp']
