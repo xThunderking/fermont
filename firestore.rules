@@ -260,5 +260,11 @@ service cloud.firestore {
     match /secretExchangeRegistrations/{registrationId} {
       allow read, write: if false;
     }
+    match /secretExchangeControl/{documentId} {
+      allow read, write: if false;
+    }
+    match /secretExchangeMessages/{documentId} {
+      allow read, write: if false;
+    }
   }
 }
