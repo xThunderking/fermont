@@ -23,6 +23,7 @@ function PublicHeader({ whatsapp }) {
           <a href="/#servicios" onClick={closeMenu}>Servicios</a>
           <a href="/#experiencia" onClick={closeMenu}>Experiencia</a>
           <a href="/#proceso" onClick={closeMenu}>Tu visita</a>
+          <Link to="/intercambio-secreto" onClick={closeMenu}>Intercambio secreto</Link>
           <Link to="/preregistro" onClick={closeMenu}>Prerregistro</Link>
           <a href="/#contacto" onClick={closeMenu}>Contacto</a>
           <Link className="public-nav-login" to="/login" onClick={closeMenu}>Acceso del personal</Link>

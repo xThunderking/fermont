@@ -256,5 +256,9 @@ service cloud.firestore {
     match /preregistroIdentidades/{identityId} {
       allow read, write: if false;
     }
+
+    match /secretExchangeRegistrations/{registrationId} {
+      allow read, write: if false;
+    }
   }
 }

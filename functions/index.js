@@ -9,6 +9,27 @@ setGlobalOptions({ region: 'us-central1', maxInstances: 10 })
 
 const db = getFirestore()
 
+exports.registerSecretExchange = onCall(async (request) => {
+  const data = request.data || {}
+  const name = String(data.name || '').trim().replace(/\s+/g, ' ')
+  const phone = String(data.phone || '').trim()
+  const size = String(data.size || '')
+  const colors = String(data.colors || '').trim().replace(/\s+/g, ' ')
+  if (name.length < 2 || name.length > 100 || !/^\d{10}$/.test(phone) || !['CH', 'M', 'G', 'XG', 'XXG', 'Otra'].includes(size) || !colors || colors.length > 240 || data.consent !== true) {
+    throw new HttpsError('invalid-argument', 'Revisa los datos y acepta recibir el resultado por WhatsApp.')
+  }
+  const id = createHash('sha256').update(phone).digest('hex')
+  const ref = db.collection('secretExchangeRegistrations').doc(id)
+  try {
+    await ref.create({ name, phone, size, colors, consent: true, createdAt: FieldValue.serverTimestamp() })
+  } catch (error) {
+    if (error.code === 6 || error.code === 'already-exists') throw new HttpsError('already-exists', 'Este número ya está registrado.')
+    console.error('No se pudo guardar el registro del intercambio.', { code: error.code })
+    throw new HttpsError('internal', 'No fue posible guardar tu registro. Inténtalo de nuevo.')
+  }
+  return { success: true }
+})
+
 const normalizeText = (value) => String(value ?? '').trim().replace(/\s+/g, ' ')
 
 const normalizeName = (value) => normalizeText(value)
@@ -560,6 +581,19 @@ const assertActiveStaff = async (request, requiredRole = '') => {
 
   return { userId, role: user.role }
 }
+
+exports.listSecretExchangeRegistrations = onCall(async (request) => {
+  await assertActiveStaff(request)
+  const snapshot = await db.collection('secretExchangeRegistrations')
+    .select('name', 'phone')
+    .get()
+  const registrations = snapshot.docs.map((document) => ({
+    name: String(document.get('name') || ''),
+    phone: String(document.get('phone') || ''),
+  }))
+  registrations.sort((a, b) => a.name.localeCompare(b.name, 'es-MX'))
+  return { registrations }
+})
 
 const findExistingClient = async ({ nombreNormalizado, telefonoNormalizado }) => {
   const clientsSnapshot = await db.collection('clientes')

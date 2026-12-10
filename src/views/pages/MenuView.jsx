@@ -65,6 +65,14 @@ function MenuView() {
           onClick={() => navigate('/app/pagina-web')}
         />
 
+        <button
+          type="button"
+          className="module-card module-card-intercambio"
+          aria-label="Intercambio"
+          title="Intercambio"
+          onClick={() => navigate('/app/intercambio')}
+        />
+
         {isAdmin ? (
           <button
             type="button"

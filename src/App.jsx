@@ -15,14 +15,17 @@ import ExpedientesView from './views/pages/ExpedientesView.jsx'
 import PreRegistrationsView from './views/pages/PreRegistrationsView.jsx'
 import WebsiteView from './views/pages/WebsiteView.jsx'
 import WebsiteServicesView from './views/pages/WebsiteServicesView.jsx'
+import SecretExchangeRegistrationsView from './views/pages/SecretExchangeRegistrationsView.jsx'
 import PublicHome from './publicSite/PublicHome.jsx'
 import PreRegistrationView from './publicSite/PreRegistrationView.jsx'
 import PrivacyNoticeView from './publicSite/PrivacyNoticeView.jsx'
+import SecretExchangeView from './publicSite/SecretExchangeView.jsx'
 
 function AppRoutes() {
   return (
     <Routes>
       <Route path="/" element={<PublicHome />} />
+      <Route path="/intercambio-secreto" element={<SecretExchangeView />} />
       <Route path="/preregistro" element={<PreRegistrationView />} />
       <Route path="/aviso-privacidad" element={<PrivacyNoticeView />} />
       <Route path="/login" element={<LoginView />} />
@@ -40,6 +43,7 @@ function AppRoutes() {
           <Route path="expedientes" element={<ExpedientesView />} />
           <Route path="expedientes/:valuationId" element={<ExpedientesView />} />
           <Route path="preregistros" element={<PreRegistrationsView />} />
+          <Route path="intercambio" element={<SecretExchangeRegistrationsView />} />
           <Route
             path="usuarios"
             element={
