@@ -86,27 +86,6 @@ function SecretExchangeRegistrationsView() {
     }
   }
 
-  const handleTest = async () => {
-    const confirmed = window.confirm(
-      `Se realizará un sorteo de prueba con las ${registrations.length} personas registradas y se enviarán sus datos reales por WhatsApp. Los mensajes no indicarán que es una prueba. Al finalizar el intercambio se hará un sorteo nuevo y las asignaciones pueden cambiar. ¿Deseas continuar?`,
-    )
-    if (!confirmed) return
-    setFinalizing(true)
-    setError('')
-    setNotice('')
-    try {
-      const runTest = httpsCallable(getFunctions(app, 'us-central1'), 'testSecretExchange', { timeout: 540000 })
-      const response = await runTest()
-      await loadRegistrations()
-      setNotice(`Prueba terminada. Aceptados por WhatsApp: ${response.data.accepted}. Requieren revisión: ${response.data.uncertain}.`)
-    } catch (err) {
-      await loadRegistrations()
-      setError(err.message || 'No fue posible realizar la prueba. Consulta el estado antes de volver a intentarlo.')
-    } finally {
-      setFinalizing(false)
-    }
-  }
-
   const handleResend = async (event) => {
     event.preventDefault()
     if (!resendPerson || resending) return
@@ -214,15 +193,8 @@ function SecretExchangeRegistrationsView() {
             {finalizing ? 'Procesando intercambio...' : exchange.status === 'open' ? 'Finalizar intercambio' : 'Enviar mensajes pendientes'}
           </button>
         )}
-        {isAdmin && exchange.status === 'open' && (
-          <button type="button" className="main-button secondary" onClick={handleTest} disabled={loading || finalizing || exchange.testStatus === 'running' || registrations.length < 2}>
-            {finalizing ? 'Procesando...' : 'Finalizar prueba intercambio'}
-          </button>
-        )}
         {exchange.testStatus === 'running' && <p className="subtitle" role="status">La prueba está en curso. Actualiza el panel para consultar su estado.</p>}
         {exchange.testStatus === 'interrupted' && <p className="subtitle">La prueba anterior se interrumpió. Algunos mensajes podrían haberse enviado; revísalos antes de iniciar otra.</p>}
-        {exchange.testStatus === 'completed' && !notice && <p className="subtitle">Última prueba — aceptados por WhatsApp: {exchange.testAccepted}. Requieren revisión: {exchange.testUncertain}.</p>}
-        {exchange.status === 'open' && <p className="subtitle">La prueba utiliza datos reales. Al finalizar se realizará un sorteo nuevo, por lo que las asignaciones pueden cambiar.</p>}
         {exchange.uncertain > 0 && <p className="subtitle">Algunos mensajes requieren revisión antes de volver a enviarse.</p>}
         {exchange.status === 'open' && <p className="subtitle">El sorteo requiere al menos dos participantes y la plantilla aprobada de WhatsApp.</p>}
       </div>
