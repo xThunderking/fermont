@@ -38,6 +38,8 @@ exports.registerSecretExchange = onCall(async (request) => {
         throw new HttpsError('failed-precondition', 'El registro para el intercambio ya está cerrado.')
       }
       transaction.create(ref, { name, phone, size, colors, consent: true, createdAt: FieldValue.serverTimestamp() })
+      // Registration and draw both write this document so concurrent changes retry.
+      transaction.set(exchangeStateRef, { status: 'open', registrationRevision: FieldValue.increment(1) }, { merge: true })
     })
   } catch (error) {
     if (error instanceof HttpsError) throw error
