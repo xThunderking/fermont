@@ -118,6 +118,8 @@ export default function SecretExchangeForm() {
         setError('Este número de WhatsApp ya está registrado en el intercambio.')
       } else if (err.code === 'functions/invalid-argument') {
         setError('Revisa tu nombre, número, talla y colores, y acepta recibir el resultado.')
+      } else if (err.code === 'functions/failed-precondition') {
+        setError('El registro para el intercambio ya está cerrado.')
       } else {
         setError('No fue posible guardar tu registro. Inténtalo de nuevo más tarde.')
       }
@@ -153,7 +155,7 @@ export default function SecretExchangeForm() {
                   <span>Tu WhatsApp</span>
                   <span className="exchange-phone">
                     <span className="exchange-phone-prefix" aria-hidden="true">🇲🇽 +52</span>
-                    <input name="phone" type="tel" required inputMode="numeric" pattern="[0-9]{10}" maxLength={10} autoComplete="tel-national" placeholder="10 dígitos" aria-describedby="exchange-phone-help" />
+                    <input name="phone" type="tel" required inputMode="numeric" pattern="[0-9]{10}" maxLength={10} autoComplete="tel-national" placeholder="10 dígitos" aria-describedby="exchange-phone-help" onChange={(event) => { event.currentTarget.value = event.currentTarget.value.replace(/[^0-9]/g, '').slice(0, 10) }} />
                   </span>
                   <span id="exchange-phone-help" className="exchange-visually-hidden">Número de México, 10 dígitos sin el prefijo más 52.</span>
                 </label>

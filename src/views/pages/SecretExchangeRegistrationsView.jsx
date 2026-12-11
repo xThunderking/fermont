@@ -4,6 +4,18 @@ import { useNavigate } from 'react-router-dom'
 import { app } from '../../services/firebase.js'
 import { useAuthController } from '../../controllers/authController.jsx'
 
+const deliveryLabels = {
+  not_sent: 'Sin resultado enviado',
+  pending: 'Pendiente de envío',
+  sending: 'Enviando',
+  accepted: 'Aceptado por WhatsApp · entrega sin confirmar',
+  sent: 'Enviado · entrega sin confirmar',
+  delivered: 'Entregado al teléfono',
+  read: 'Leído',
+  failed: 'No se entregó · requiere revisión',
+  uncertain: 'Estado incierto · requiere revisión',
+}
+
 function SecretExchangeRegistrationsView() {
   const navigate = useNavigate()
   const { isAdmin } = useAuthController()
@@ -13,6 +25,10 @@ function SecretExchangeRegistrationsView() {
   const [finalizing, setFinalizing] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [resendPerson, setResendPerson] = useState(null)
+  const [resendChoice, setResendChoice] = useState('same')
+  const [alternatePhone, setAlternatePhone] = useState('')
+  const [resending, setResending] = useState(false)
 
   const loadRegistrations = useCallback(async () => {
     setLoading(true)
@@ -72,7 +88,7 @@ function SecretExchangeRegistrationsView() {
 
   const handleTest = async () => {
     const confirmed = window.confirm(
-      `Se enviará un mensaje de prueba a cada una de las ${registrations.length} personas registradas. El mensaje indicará que no es el resultado real y puede generar cargos de WhatsApp. ¿Deseas continuar?`,
+      `Se realizará un sorteo de prueba con las ${registrations.length} personas registradas y se enviarán sus datos reales por WhatsApp. Los mensajes no indicarán que es una prueba. Al finalizar el intercambio se hará un sorteo nuevo y las asignaciones pueden cambiar. ¿Deseas continuar?`,
     )
     if (!confirmed) return
     setFinalizing(true)
@@ -88,6 +104,34 @@ function SecretExchangeRegistrationsView() {
       setError(err.message || 'No fue posible realizar la prueba. Consulta el estado antes de volver a intentarlo.')
     } finally {
       setFinalizing(false)
+    }
+  }
+
+  const handleResend = async (event) => {
+    event.preventDefault()
+    if (!resendPerson || resending) return
+    const phone = resendChoice === 'same' ? resendPerson.phone : alternatePhone
+    if (!/^\d{10}$/.test(phone)) {
+      setError('El número debe contener exactamente 10 dígitos.')
+      return
+    }
+    if (!window.confirm(`Se volverá a enviar el resultado de ${resendPerson.name} al número ${phone}. Este envío puede generar un cargo. ¿Deseas continuar?`)) return
+    setResending(true)
+    setError('')
+    setNotice('')
+    try {
+      const resend = httpsCallable(getFunctions(app, 'us-central1'), 'resendSecretExchangeMessage', { timeout: 90000 })
+      const response = await resend({ participantId: resendPerson.id, phone })
+      setResendPerson(null)
+      await loadRegistrations()
+      setNotice(response.data?.status === 'accepted'
+        ? 'WhatsApp aceptó el reenvío. Actualiza el panel para consultar la entrega.'
+        : 'El reenvío requiere revisión. Actualiza el panel antes de intentarlo nuevamente.')
+    } catch (err) {
+      await loadRegistrations()
+      setError(err.message || 'No fue posible reenviar el mensaje.')
+    } finally {
+      setResending(false)
     }
   }
 
@@ -115,14 +159,45 @@ function SecretExchangeRegistrationsView() {
       {error && <p className="error-text" role="alert">{error}</p>}
       {notice && <p className="success-text" role="status">{notice}</p>}
       {!loading && !error && registrations.length === 0 && <p className="subtitle">Todavía no hay participantes registrados.</p>}
-      {!loading && !error && registrations.length > 0 && (
+      {!loading && registrations.length > 0 && (
         <ul className="exchange-admin-list">
-          {registrations.map(({ name, phone }) => (
-            <li className="exchange-admin-row" key={phone}>
-              <span className="exchange-admin-avatar" aria-hidden="true">{name.trim().charAt(0).toLocaleUpperCase('es-MX') || '•'}</span>
-              <div>
-                <strong>{name || 'Sin nombre'}</strong>
-                <span>{phone || 'Sin número'}</span>
+          {registrations.map((person) => (
+            <li className="exchange-admin-row" key={person.id}>
+              <span className="exchange-admin-avatar" aria-hidden="true">{person.name.trim().charAt(0).toLocaleUpperCase('es-MX') || '•'}</span>
+              <div className="exchange-admin-person">
+                <strong>{person.name || 'Sin nombre'}</strong>
+                <span>{person.phone || 'Sin número'}</span>
+                <small>{deliveryLabels[person.deliveryStatus] || 'Estado pendiente de confirmar'}</small>
+                {person.deliveryErrorCode && <small>Código de WhatsApp: {person.deliveryErrorCode}</small>}
+                {isAdmin && (
+                  <button type="button" className="main-button secondary" disabled={loading || !person.canResend || finalizing || resending || exchange.testStatus === 'running'} onClick={() => {
+                    setResendPerson(person)
+                    setResendChoice('same')
+                    setAlternatePhone('')
+                    setError('')
+                  }}>
+                    Volver a mandar mensaje
+                  </button>
+                )}
+                {resendPerson?.id === person.id && (
+                  <form className="exchange-resend-form" onSubmit={handleResend}>
+                    <fieldset disabled={resending}>
+                      <legend>¿A qué número lo enviamos?</legend>
+                      <label><input type="radio" name={`destination-${person.id}`} checked={resendChoice === 'same'} onChange={() => setResendChoice('same')} /> Al mismo número ({person.phone})</label>
+                      <label><input type="radio" name={`destination-${person.id}`} checked={resendChoice === 'other'} onChange={() => setResendChoice('other')} /> A otro número</label>
+                      {resendChoice === 'other' && (
+                        <label>Otro número de WhatsApp
+                          <input type="tel" required inputMode="numeric" pattern="[0-9]{10}" maxLength={10} value={alternatePhone} onChange={(event) => setAlternatePhone(event.target.value.replace(/[^0-9]/g, '').slice(0, 10))} placeholder="10 dígitos" />
+                          <small>Se usará solo para este reenvío.</small>
+                        </label>
+                      )}
+                      <div className="exchange-resend-actions">
+                        <button type="submit" className="main-button">Enviar mensaje</button>
+                        <button type="button" className="main-button secondary" onClick={() => setResendPerson(null)}>Cancelar</button>
+                      </div>
+                    </fieldset>
+                  </form>
+                )}
               </div>
             </li>
           ))}
@@ -140,13 +215,14 @@ function SecretExchangeRegistrationsView() {
           </button>
         )}
         {isAdmin && exchange.status === 'open' && (
-          <button type="button" className="main-button secondary" onClick={handleTest} disabled={loading || finalizing || exchange.testStatus === 'running' || registrations.length === 0}>
+          <button type="button" className="main-button secondary" onClick={handleTest} disabled={loading || finalizing || exchange.testStatus === 'running' || registrations.length < 2}>
             {finalizing ? 'Procesando...' : 'Finalizar prueba intercambio'}
           </button>
         )}
         {exchange.testStatus === 'running' && <p className="subtitle" role="status">La prueba está en curso. Actualiza el panel para consultar su estado.</p>}
         {exchange.testStatus === 'interrupted' && <p className="subtitle">La prueba anterior se interrumpió. Algunos mensajes podrían haberse enviado; revísalos antes de iniciar otra.</p>}
         {exchange.testStatus === 'completed' && !notice && <p className="subtitle">Última prueba — aceptados por WhatsApp: {exchange.testAccepted}. Requieren revisión: {exchange.testUncertain}.</p>}
+        {exchange.status === 'open' && <p className="subtitle">La prueba utiliza datos reales. Al finalizar se realizará un sorteo nuevo, por lo que las asignaciones pueden cambiar.</p>}
         {exchange.uncertain > 0 && <p className="subtitle">Algunos mensajes requieren revisión antes de volver a enviarse.</p>}
         {exchange.status === 'open' && <p className="subtitle">El sorteo requiere al menos dos participantes y la plantilla aprobada de WhatsApp.</p>}
       </div>

@@ -235,6 +235,16 @@ h2 {
 .exchange-admin-row div { display: grid; gap: 0.2rem; min-width: 0; overflow-wrap: anywhere; }
 .exchange-admin-row strong { color: #3b281c; }
 .exchange-admin-row div span { color: #705943; font-size: 0.9rem; }
+.exchange-admin-row { align-items: flex-start; }
+.exchange-admin-person { flex: 1; }
+.exchange-admin-person small { color: #705943; }
+.exchange-admin-person > button { justify-self: start; margin-top: 0.4rem; }
+.exchange-resend-form { margin-top: 0.6rem; padding: 0.8rem; border: 1px solid #dcc7b0; border-radius: 12px; background: #f8f0e7; }
+.exchange-resend-form fieldset { display: grid; gap: 0.65rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+.exchange-resend-form legend { margin-bottom: 0.6rem; font-weight: 700; color: #493428; }
+.exchange-resend-form label { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; color: #493428; }
+.exchange-resend-form input[type="tel"] { width: 100%; min-height: 44px; padding: 0.6rem; border: 1px solid #cbb39f; border-radius: 8px; font-size: 1rem; }
+.exchange-admin-row .exchange-resend-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .exchange-admin-finish { display: grid; justify-items: start; gap: 0.55rem; padding-top: 0.8rem; border-top: 1px solid #dcc7b0; }
 .exchange-admin-finish .subtitle { font-size: 0.88rem; }
 

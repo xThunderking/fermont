@@ -266,5 +266,11 @@ service cloud.firestore {
     match /secretExchangeMessages/{documentId} {
       allow read, write: if false;
     }
+    match /secretExchangeTestMessages/{documentId} {
+      allow read, write: if false;
+    }
+    match /secretExchangeDeliveryEvents/{documentId} {
+      allow read, write: if false;
+    }
   }
 }

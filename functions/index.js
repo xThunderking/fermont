@@ -1,8 +1,9 @@
-const { createHash } = require('node:crypto')
+const { createHash, randomUUID } = require('node:crypto')
 const { createExchangeDraw } = require('./exchangeDraw')
+const { validSignature, mergeDelivery } = require('./whatsappDelivery')
 const { initializeApp } = require('firebase-admin/app')
 const { FieldValue, getFirestore } = require('firebase-admin/firestore')
-const { HttpsError, onCall } = require('firebase-functions/v2/https')
+const { HttpsError, onCall, onRequest } = require('firebase-functions/v2/https')
 const { setGlobalOptions } = require('firebase-functions/v2/options')
 const { defineSecret } = require('firebase-functions/params')
 
@@ -11,9 +12,13 @@ setGlobalOptions({ region: 'us-central1', maxInstances: 10 })
 
 const db = getFirestore()
 const whatsappAccessToken = defineSecret('WHATSAPP_ACCESS_TOKEN')
+const whatsappAppSecret = defineSecret('WHATSAPP_APP_SECRET')
+const whatsappWebhookVerifyToken = defineSecret('WHATSAPP_WEBHOOK_VERIFY_TOKEN')
 const exchangeStateRef = db.collection('secretExchangeControl').doc('current')
 const exchangeTestRef = db.collection('secretExchangeControl').doc('test')
 const exchangeJobs = db.collection('secretExchangeMessages')
+const exchangeTestJobs = db.collection('secretExchangeTestMessages')
+const whatsappEvents = db.collection('secretExchangeDeliveryEvents')
 
 exports.registerSecretExchange = onCall(async (request) => {
   const data = request.data || {}
@@ -597,29 +602,56 @@ const assertActiveStaff = async (request, requiredRole = '') => {
 
 exports.listSecretExchangeRegistrations = onCall(async (request) => {
   await assertActiveStaff(request)
-  const [snapshot, state, jobs, test] = await Promise.all([
+  const [snapshot, state, jobs, test, testJobs] = await Promise.all([
     db.collection('secretExchangeRegistrations').select('name', 'phone').get(),
     exchangeStateRef.get(),
-    exchangeJobs.select('status').get(),
+    exchangeJobs.select('status', 'messageId', 'errorCode').get(),
     exchangeTestRef.get(),
+    exchangeTestJobs.select('status', 'messageId', 'errorCode', 'runId').get(),
   ])
+  const isClosed = state.get('status') === 'closed'
+  const activeJobs = isClosed ? jobs.docs : testJobs.docs.filter((job) => job.get('runId') === test.get('runId'))
+  const eventRefs = activeJobs.filter((job) => job.get('messageId'))
+    .map((job) => whatsappEvents.doc(createHash('sha256').update(job.get('messageId')).digest('hex')))
+  const eventDocs = eventRefs.length ? await db.getAll(...eventRefs) : []
+  const eventsById = new Map(eventDocs.map((event) => [event.id, event.data()]))
+  const jobsById = new Map(activeJobs.map((job) => [job.id, job]))
   const registrations = snapshot.docs.map((document) => ({
+    id: document.id,
     name: String(document.get('name') || ''),
     phone: String(document.get('phone') || ''),
+    deliveryStatus: (() => {
+      const job = jobsById.get(document.id)
+      if (!job) return 'not_sent'
+      const messageId = job.get('messageId')
+      const event = messageId && eventsById.get(createHash('sha256').update(messageId).digest('hex'))
+      return event?.status || job.get('status') || 'not_sent'
+    })(),
+    deliveryErrorCode: (() => {
+      const job = jobsById.get(document.id)
+      const messageId = job?.get('messageId')
+      const event = messageId && eventsById.get(createHash('sha256').update(messageId).digest('hex'))
+      return event?.errorCode || job?.get('errorCode') || null
+    })(),
+    canResend: Boolean(jobsById.get(document.id)),
   }))
   registrations.sort((a, b) => a.name.localeCompare(b.name, 'es-MX'))
   return {
     registrations,
     exchange: {
       status: state.get('status') || 'open',
-      accepted: jobs.docs.filter((job) => job.get('status') === 'accepted').length,
-      pending: jobs.docs.filter((job) => job.get('status') === 'pending').length,
-      uncertain: jobs.docs.filter((job) => ['sending', 'uncertain'].includes(job.get('status'))).length,
+      accepted: isClosed ? registrations.filter((person) => ['accepted', 'sent', 'delivered', 'read'].includes(person.deliveryStatus)).length : 0,
+      pending: isClosed ? registrations.filter((person) => ['pending', 'not_sent'].includes(person.deliveryStatus)).length : 0,
+      uncertain: isClosed ? registrations.filter((person) => ['sending', 'uncertain', 'failed'].includes(person.deliveryStatus)).length : 0,
       testStatus: test.get('status') === 'running' && test.get('expiresAt') <= Date.now()
         ? 'interrupted'
         : test.get('status') || 'idle',
-      testAccepted: test.get('accepted') || 0,
-      testUncertain: test.get('uncertain') || 0,
+      testAccepted: !isClosed && activeJobs.length
+        ? registrations.filter((person) => ['accepted', 'sent', 'delivered', 'read'].includes(person.deliveryStatus)).length
+        : test.get('accepted') || 0,
+      testUncertain: !isClosed && activeJobs.length
+        ? registrations.filter((person) => ['sending', 'uncertain', 'failed'].includes(person.deliveryStatus)).length
+        : test.get('uncertain') || 0,
     },
   }
 })
@@ -663,18 +695,108 @@ const sendExchangeMessage = async (token, { phone, name, recipientName, size, co
   })
 }
 
+const deliverExchangeJob = async (ref, token) => {
+  const job = await db.runTransaction(async (transaction) => {
+    const current = await transaction.get(ref)
+    if (!current.exists || current.get('status') !== 'pending') return null
+    transaction.update(ref, {
+      status: 'sending',
+      sendingStartedAt: Date.now(),
+      messageId: FieldValue.delete(),
+      errorCode: FieldValue.delete(),
+    })
+    return current.data()
+  })
+  if (!job) return 'skipped'
+  try {
+    const response = await sendExchangeMessage(token, { ...job, phone: job.sendPhone || job.phone })
+    const result = await response.json()
+    if (!response.ok) {
+      const status = response.status >= 400 && response.status < 500 ? 'failed' : 'uncertain'
+      await ref.update({ status, errorCode: Number(result.error?.code) || null })
+      return status
+    }
+    const messageId = result.messages?.[0]?.id
+    if (typeof messageId !== 'string' || !messageId) {
+      await ref.update({ status: 'uncertain' })
+      return 'uncertain'
+    }
+    await ref.update({ status: 'accepted', messageId, sentAt: FieldValue.serverTimestamp() })
+    return 'accepted'
+  } catch {
+    await ref.update({ status: 'uncertain' })
+    return 'uncertain'
+  }
+}
+
+exports.whatsappExchangeWebhook = onRequest({
+  secrets: [whatsappAppSecret, whatsappWebhookVerifyToken],
+}, async (req, res) => {
+  if (req.method === 'GET') {
+    if (req.query['hub.mode'] === 'subscribe'
+      && req.query['hub.verify_token'] === whatsappWebhookVerifyToken.value()
+      && typeof req.query['hub.challenge'] === 'string') {
+      res.status(200).send(req.query['hub.challenge'])
+    } else {
+      res.sendStatus(403)
+    }
+    return
+  }
+  if (req.method !== 'POST') {
+    res.sendStatus(405)
+    return
+  }
+  if (!validSignature(req.rawBody, req.get('x-hub-signature-256'), whatsappAppSecret.value())) {
+    res.sendStatus(403)
+    return
+  }
+  const updates = []
+  for (const entry of req.body?.entry || []) {
+    for (const change of entry.changes || []) {
+      if (change.value?.metadata?.phone_number_id !== '1412411621966262') continue
+      for (const item of change.value.statuses || []) {
+        if (typeof item.id !== 'string' || !['sent', 'delivered', 'read', 'failed'].includes(item.status)) continue
+        const timestamp = Number(item.timestamp)
+        if (!Number.isFinite(timestamp)) continue
+        updates.push({
+          ref: whatsappEvents.doc(createHash('sha256').update(item.id).digest('hex')),
+          status: item.status,
+          timestamp,
+          errorCode: item.status === 'failed' ? Number(item.errors?.[0]?.code) || null : null,
+        })
+      }
+    }
+  }
+  try {
+    for (const update of updates) {
+      await db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(update.ref)
+        const merged = mergeDelivery(snapshot.data(), {
+          status: update.status, timestamp: update.timestamp, errorCode: update.errorCode,
+        })
+        transaction.set(update.ref, merged)
+      })
+    }
+    res.sendStatus(200)
+  } catch {
+    console.error('No se pudieron guardar estados de entrega de WhatsApp.')
+    res.sendStatus(500)
+  }
+})
+
 exports.testSecretExchange = onCall({ secrets: [whatsappAccessToken], timeoutSeconds: 540 }, async (request) => {
   await assertActiveStaff(request, 'admin')
   const token = whatsappAccessToken.value()
   await verifyExchangeTemplate(token)
 
-  const participants = await db.collection('secretExchangeRegistrations').select('name', 'phone', 'consent').get()
-  if (participants.empty) throw new HttpsError('failed-precondition', 'No hay participantes registrados para enviar la prueba.')
+  const participants = await db.collection('secretExchangeRegistrations').select('name', 'phone', 'size', 'colors', 'consent').get()
+  if (participants.size < 2) throw new HttpsError('failed-precondition', 'Se necesitan al menos dos participantes para realizar la prueba.')
   if (participants.size > 200) throw new HttpsError('failed-precondition', 'Hay demasiados participantes para enviar la prueba.')
   if (participants.docs.some((doc) => doc.get('consent') !== true)) {
     throw new HttpsError('failed-precondition', 'Todos los participantes deben autorizar los mensajes por WhatsApp.')
   }
 
+  const runId = randomUUID()
   await db.runTransaction(async (transaction) => {
     const current = await transaction.get(exchangeTestRef)
     const state = await transaction.get(exchangeStateRef)
@@ -684,35 +806,41 @@ exports.testSecretExchange = onCall({ secrets: [whatsappAccessToken], timeoutSec
     if (current.get('status') === 'running' && current.get('expiresAt') > Date.now()) {
       throw new HttpsError('failed-precondition', 'Ya hay una prueba en curso. Actualiza el panel para consultar su resultado.')
     }
-    transaction.set(exchangeTestRef, { status: 'running', startedAt: FieldValue.serverTimestamp(), expiresAt: Date.now() + 600000 })
+    transaction.set(exchangeTestRef, { status: 'running', runId, startedAt: FieldValue.serverTimestamp(), expiresAt: Date.now() + 600000 })
   })
 
   let accepted = 0
   let uncertain = 0
+  let testStatus = 'completed'
   try {
-    for (let offset = 0; offset < participants.docs.length; offset += 10) {
-      await Promise.all(participants.docs.slice(offset, offset + 10).map(async (participant) => {
-      try {
-        const response = await sendExchangeMessage(token, {
-          phone: participant.get('phone'),
-          name: `PRUEBA - ${participant.get('name')}`,
-          recipientName: 'PRUEBA - aún no hay resultado real',
-          size: 'Solo prueba',
-          colors: 'Solo prueba',
-        })
-        if (response.ok) accepted += 1
-        else {
-          console.error('WhatsApp no aceptó un mensaje de prueba.', { status: response.status })
-          uncertain += 1
-        }
-      } catch {
-        uncertain += 1
-      }
+    const draw = createExchangeDraw(participants.docs)
+    const batch = db.batch()
+    draw.forEach(({ participant, recipient }) => {
+      batch.set(exchangeTestJobs.doc(participant.id), {
+        runId,
+        phone: participant.get('phone'),
+        name: participant.get('name'),
+        recipientName: recipient.get('name'),
+        size: recipient.get('size'),
+        colors: recipient.get('colors'),
+        status: 'pending',
+      })
+    })
+    await batch.commit()
+    for (let offset = 0; offset < draw.length; offset += 10) {
+      await Promise.all(draw.slice(offset, offset + 10).map(async ({ participant }) => {
+        const outcome = await deliverExchangeJob(exchangeTestJobs.doc(participant.id), token)
+        if (outcome === 'accepted') accepted += 1
+        else uncertain += 1
       }))
     }
+  } catch (error) {
+    testStatus = 'interrupted'
+    throw error
   } finally {
     await exchangeTestRef.set({
-      status: 'completed',
+      status: testStatus,
+      runId,
       accepted,
       uncertain,
       completedAt: FieldValue.serverTimestamp(),
@@ -756,25 +884,7 @@ exports.finalizeSecretExchange = onCall({ secrets: [whatsappAccessToken], timeou
   const pendingJobs = await exchangeJobs.where('status', '==', 'pending').get()
   for (let offset = 0; offset < pendingJobs.docs.length; offset += 10) {
     await Promise.all(pendingJobs.docs.slice(offset, offset + 10).map(async (job) => {
-    const claimed = await db.runTransaction(async (transaction) => {
-      const current = await transaction.get(job.ref)
-      if (!current.exists || current.get('status') !== 'pending') return null
-      transaction.update(job.ref, { status: 'sending' })
-      return current.data()
-    })
-    if (!claimed) return
-
-    try {
-      const response = await sendExchangeMessage(token, claimed)
-      if (!response.ok) {
-        console.error('WhatsApp no aceptó un mensaje del intercambio.', { status: response.status })
-        await job.ref.update({ status: 'uncertain' })
-        return
-      }
-      await job.ref.update({ status: 'accepted', sentAt: FieldValue.serverTimestamp() })
-    } catch {
-      await job.ref.update({ status: 'uncertain' })
-    }
+      await deliverExchangeJob(job.ref, token)
     }))
   }
   const jobs = await exchangeJobs.select('status').get()
@@ -783,6 +893,42 @@ exports.finalizeSecretExchange = onCall({ secrets: [whatsappAccessToken], timeou
     pending: jobs.docs.filter((job) => job.get('status') === 'pending').length,
     uncertain: jobs.docs.filter((job) => ['sending', 'uncertain'].includes(job.get('status'))).length,
   }
+})
+
+exports.resendSecretExchangeMessage = onCall({ secrets: [whatsappAccessToken], timeoutSeconds: 90 }, async (request) => {
+  await assertActiveStaff(request, 'admin')
+  const participantId = String(request.data?.participantId || '')
+  const phone = String(request.data?.phone || '')
+  if (!/^[a-f0-9]{64}$/.test(participantId) || !/^\d{10}$/.test(phone)) {
+    throw new HttpsError('invalid-argument', 'El número de WhatsApp debe tener 10 dígitos.')
+  }
+  const token = whatsappAccessToken.value()
+  await verifyExchangeTemplate(token)
+  const jobRef = await db.runTransaction(async (transaction) => {
+    const state = await transaction.get(exchangeStateRef)
+    const test = await transaction.get(exchangeTestRef)
+    const participant = await transaction.get(db.collection('secretExchangeRegistrations').doc(participantId))
+    const closed = state.get('status') === 'closed'
+    if (test.get('status') === 'running' && test.get('expiresAt') > Date.now()) {
+      throw new HttpsError('failed-precondition', 'Espera a que termine la prueba.')
+    }
+    const ref = (closed ? exchangeJobs : exchangeTestJobs).doc(participantId)
+    const job = await transaction.get(ref)
+    const duplicatePhones = await transaction.get(db.collection('secretExchangeRegistrations').where('phone', '==', phone))
+    if (!participant.exists || !job.exists || (!closed && job.get('runId') !== test.get('runId'))) {
+      throw new HttpsError('failed-precondition', 'Todavía no hay un resultado disponible para esta persona.')
+    }
+    if (job.get('status') === 'sending' && Date.now() - (job.get('sendingStartedAt') || 0) < 120000) {
+      throw new HttpsError('failed-precondition', 'Ya se está enviando un mensaje a esta persona.')
+    }
+    if (duplicatePhones.docs.some((document) => document.id !== participantId)) {
+      throw new HttpsError('already-exists', 'Ese número pertenece a otra persona registrada.')
+    }
+    transaction.update(ref, { status: 'pending', sendPhone: phone })
+    return ref
+  })
+  const status = await deliverExchangeJob(jobRef, token)
+  return { status }
 })
 
 const findExistingClient = async ({ nombreNormalizado, telefonoNormalizado }) => {
